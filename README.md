@@ -164,21 +164,29 @@ Pages 設定位於 repo 的 **Settings → Pages**，來源為 `main` 分支根�
 
 ### ⚠️ 改動程式碼後務必更新快取版本
 
-`service-worker.js:2` 的 `CACHE_NAME` 是使用者能否拿到新版的關鍵：
+每次改 `app.js` / `index.html`，**兩個地方的版本號都要 +1，而且要一樣**：
 
 ```js
-const CACHE_NAME = 'tide-pwa-vNN';   // ← 每次改 app.js / index.html 都要 +1
+// service-worker.js
+const CACHE_NAME = 'tide-pwa-vNN';
 ```
 
-版本號變更會觸發 `activate` 事件清除所有舊快取。若忘記更新，已安裝 PWA 的裝置可能持續使用舊資源。
+```html
+<!-- index.html -->
+<script src="app.js?v=NN"></script>
+```
+
+- `CACHE_NAME` 變更會讓裝置安裝新的 service worker，並在 `activate` 時清掉舊快取。忘了改的話，已安裝 PWA 的裝置可能一直用舊檔。
+- `app.js?v=NN` 讓新頁面一定抓到同一版的程式。GitHub Pages 會讓瀏覽器把檔案暫存 10 分鐘（`max-age=600`），Safari 也會把程式留在記憶體裡。網址如果一樣，剛上線時可能**新頁面配舊程式，圖整張空白**（v16 上線時在 iPhone 模擬器實際發生過）。
+- service worker 抓頁面、程式、潮汐資料時一律加 `cache: 'no-cache'`，每次先向伺服器確認（沒變只回 304）；安裝時用 `cache: 'reload'`，不會把暫存裡的舊檔存進新版快取。
 
 ### 快取策略
 
 | 資源 | 策略 | 說明 |
 |------|------|------|
-| `index.html`、`app.js`、`data/tide.json`、頁面導航 | network-first | 優先取得最新程式碼與資料，失敗才回退快取 |
+| `index.html`、`app.js`、`data/tide.json`、頁面導航 | network-first（`no-cache`） | 每次先向伺服器確認最新版，離線才回退快取（`ignoreSearch`，`app.js?v=NN` 也對得到） |
 | 其餘同源靜態資源（圖示、manifest） | cache-first | 圖示等不常變動 |
-| 外部資源（Chart.js、Open-Meteo 浪況） | network-first | 離線時回退至上次成功的回應 |
+| 外部資源（Chart.js、Open-Meteo 浪況） | network-first | 離線時回退至上次成功的回應；錯誤回應不會蓋掉上次成功的資料 |
 
 > `data/tide.json` 必須留在 network-first 名單（`service-worker.js` 的 `isCoreAsset`）。它是同源資源，一旦落入 cache-first 分支，裝置會永遠讀到舊資料直到版本號變更。
 
@@ -231,7 +239,9 @@ npx serve
 
 Actions 若失敗，到 **Actions → Update tide data** 看是哪一步中斷。停在驗證步驟通常代表 `CWA_API_KEY` 未設定或已失效。
 
-**資料很舊 / 改了程式碼但手機上沒更新** — `CACHE_NAME` 忘了加版號，或 `data/tide.json` 被移出 network-first 名單。改完 push，再從裝置移除 PWA 重新加入主畫面。
+**資料很舊 / 改了程式碼但手機上沒更新** — `CACHE_NAME` 或 `index.html` 的 `app.js?v=` 忘了加版號，或 `data/tide.json` 被移出 network-first 名單。改完 push，再從裝置移除 PWA 重新加入主畫面。
+
+**剛上線時圖整張空白，過幾分鐘自己好了** — 新頁面配到舊程式。檢查 `index.html` 的 `app.js?v=` 有沒有跟 `CACHE_NAME` 一起加版號。
 
 **測站選單少了幾站** — 氣象署的 `LocationName` 用字若有異動（例如「台」與「臺」、「市」與「縣」），`ALLOWED_STATION_KEYWORDS` 的 `includes` 比對會**靜默失敗**，該站直接從選單消失而不會報錯。曾經發生過：`花蓮市吉安鄉` 實際應為 `花蓮縣吉安鄉`。
 

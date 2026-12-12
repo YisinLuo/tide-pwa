@@ -172,7 +172,8 @@
   </div>
   <div id="waveCredit">浪況與風力：Open-Meteo.com 預報（外海模式值，近岸實際浪況可能不同）</div>
 
-  <script src="app.js"></script>
+  <!-- ?v= 跟 service-worker.js 的 CACHE_NAME 版本號一起改：新頁面一定配到同一版的程式 -->
+  <script src="app.js?v=17"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
