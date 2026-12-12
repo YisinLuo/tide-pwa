@@ -1,16 +1,17 @@
 # 潮汐監控 (Tide PWA)
 
-台灣沿海 21 個測站的潮汐預報視覺化 PWA。以 Chart.js 繪製整月潮位曲線，標註滿潮／乾潮時間與潮高，並以橘色垂直線即時顯示當下時間。
+台灣沿海 21 個測站的潮汐預報視覺化 PWA。以 Chart.js 繪製整月潮位曲線，標註滿潮／乾潮時間與潮高，並以橘色垂直線即時顯示當下時間。下方另有未來 7 天的浪高與風力預報。
 
 🔗 **線上版本**：https://yisinluo.github.io/tide-pwa/
 
 ## 功能
 
 - **測站切換** — 從基隆到宜蘭，涵蓋西岸、南端與東岸共 21 個測站
-- **整月預報** — 圖表寬度依天數動態計算（每天約 600px），可水平滑動瀏覽
+- **整月預報** — 每天約 600px 寬，可水平滑動瀏覽；打開或換站時自動捲到現在時間
 - **漲退潮配色** — 上升段藍色 `#0066ff`、下降段綠色 `#008000`
-- **潮汐標註** — 每個滿潮／乾潮點標示「大／中／小潮」、潮高 (m)、日期(星期) 時間
+- **潮汐標註** — 每個滿潮／乾潮點標示「大／中／小潮」、潮高 (m)、日期(星期) 時間；滿潮寫在點的上方、乾潮寫在下方
 - **現在時間線** — 橘色垂直線，每分鐘自動更新位置
+- **浪況** — 上方大字顯示現在浪高、浪級、風向風級；潮汐圖下方是未來 7 天的浪高圖（每 6 小時標浪高與風），跟潮汐圖同一條時間軸一起滑
 - **PWA** — 可加入主畫面離線使用，service worker 快取靜態資源
 
 ## 專案結構
@@ -46,11 +47,28 @@ GitHub Actions（每日 cron）
 
 前端**不持有任何 API 金鑰** — 金鑰存放於 GitHub Secrets，只在 Actions runner 內使用。使用的資料集為氣象署 **F-A0021-001**（潮汐預報）。
 
-資料來源寫在 `app.js:8`：
+資料來源寫在 `app.js` 的 `API_URL`：
 
 ```js
 const API_URL = "./data/tide.json";
 ```
+
+### 浪況資料（Open-Meteo）
+
+浪高與風力**由前端直接呼叫** [Open-Meteo](https://open-meteo.com/)，不經過 GitHub Actions：
+
+| 項目 | API | 欄位 |
+|------|-----|------|
+| 浪高 | `marine-api.open-meteo.com/v1/marine` | `wave_height`（示性波高，公尺） |
+| 風 | `api.open-meteo.com/v1/forecast` | `wind_speed_10m`、`wind_direction_10m`、`wind_gusts_10m`（m/s） |
+
+- 免費、不用金鑰、有 CORS，所以可以從瀏覽器直接打。浪況變化快，每天抓一次太舊；直接呼叫每次打開都是最新，也不會讓 repo 每小時多一個 commit。
+- 只取 7 天（`WAVE_FORECAST_DAYS`）：再往後約第 9 天起就沒有資料。
+- 每站座標在 `STATION_COORDS`，Open-Meteo 會自動對到最近的海上格點（約 9 公里一格）。`新北市貢寮區` 靠岸的格點會被對到頭城外海，所以座標刻意往東移。
+- 同一站 1 小時內不重抓（`WAVE_CACHE_MS`）；按「重新整理資料」會清掉重抓。
+- 浪級用 WMO 海況表的公尺門檻（`WAVE_LEVELS`：0.1／0.5／1.25／2.5／4／6／9／14），風級用蒲福風級（`BEAUFORT_LIMITS`）。
+- 這是外海模式預報，不是氣象署實測；近岸實際浪況可能不同，畫面上有註明。氣象署 API 只有浮標**實測**（O-B0075-001），沒有浪高**預報**。
+- 抓不到時只會顯示「浪況資料暫時無法取得」並收起浪高圖，**潮汐照常顯示**。
 
 ### 為什麼不即時呼叫 API
 
@@ -160,7 +178,7 @@ const CACHE_NAME = 'tide-pwa-vNN';   // ← 每次改 app.js / index.html 都要
 |------|------|------|
 | `index.html`、`app.js`、`data/tide.json`、頁面導航 | network-first | 優先取得最新程式碼與資料，失敗才回退快取 |
 | 其餘同源靜態資源（圖示、manifest） | cache-first | 圖示等不常變動 |
-| 外部資源 | network-first | 離線時回退至上次成功的回應 |
+| 外部資源（Chart.js、Open-Meteo 浪況） | network-first | 離線時回退至上次成功的回應 |
 
 > `data/tide.json` 必須留在 network-first 名單（`service-worker.js` 的 `isCoreAsset`）。它是同源資源，一旦落入 cache-first 分支，裝置會永遠讀到舊資料直到版本號變更。
 
@@ -182,11 +200,20 @@ npx serve
 
 | 需求 | 位置 |
 |------|------|
-| 增減顯示的測站 | `app.js:11` `ALLOWED_STATION_KEYWORDS`（陣列順序即選單順序）**＋ workflow 的 `STATIONS` 與站數驗證** |
-| 波線／時間線顏色 | `app.js:2-4` |
-| 一天顯示的寬度 | `app.js:286` `widthPerDay` |
-| Y 軸預設範圍 | `app.js:386-387` `suggestedMin` / `suggestedMax` |
-| 字級（為戶外閱讀放大） | `index.html` `<style>` 區塊 |
+| 增減顯示的測站 | `app.js` `ALLOWED_STATION_KEYWORDS`（陣列順序即選單順序）**＋ `STATION_COORDS`（浪況座標）＋ workflow 的 `STATIONS` 與站數驗證**，三處都要改 |
+| 波線／時間線／浪高線顏色 | `app.js` 開頭的 `BLUE_COLOR`、`GREEN_COLOR`、`ORANGE_COLOR`、`WAVE_COLOR` |
+| 一天顯示的寬度 | `app.js` `WIDTH_PER_DAY` |
+| 潮汐 Y 軸預設範圍 | `app.js` `suggestedMin` / `suggestedMax`（潮差大的測站會自動放大，留出標註的空間） |
+| 圖上標註、刻度字級 | `app.js` `LABEL_FONT_PX`、`LABEL_LINE_HEIGHT`、`AXIS_FONT_PX` |
+| 頁面字級（為戶外閱讀放大） | `index.html` `<style>` 區塊 |
+| 浪況預報天數、重抓間隔 | `app.js` `WAVE_FORECAST_DAYS`、`WAVE_CACHE_MS` |
+
+### 圖表的畫法（改圖之前先看）
+
+- **圖只有螢幕那麼寬**：`#chartTrack` 撐出整個月的滑動距離，兩張圖放在 `#chartSticky`（`position: sticky`）黏在畫面上，滑動時 `syncView()` 算出看得到的時間範圍重畫。不要改回「整個月畫成一張 2 萬 px 寬的圖」：乘上手機的螢幕密度後超過 iPhone Safari 的畫布上限，整張圖會空白（iPhone 模擬器實測：原本 340px 高還畫得出來，加高到 420px 就空白）。
+- **兩張圖時間對齊**靠三件事：同寬、同樣的 X 範圍、Y 軸固定寬度（`Y_AXIS_WIDTH`，`layout.autoPadding: false`）。
+- **標註不被遮住**：標註、橘線、中浪／大浪字樣都在 `afterDatasetsDraw` 畫，依註冊順序疊，標註在最上層並描白邊；滿潮寫在上方、乾潮寫在下方；`fitTideYRange()` 依資料最高／最低值放大 Y 軸，留出三行標註的空間；`layoutLabels()` 在畫面邊緣把標註往內推，但不推到撞上隔壁的標註。
+- **不要開進場動畫**（`animation: false`）：動畫會蓋掉 `fitTideYRange()` 調整後的 Y 軸，曲線和標註會錯開。
 
 除錯時建議在 DevTools → Application → Service Workers 勾選 **Update on reload**，避免被快取誤導。
 
@@ -208,8 +235,10 @@ Actions 若失敗，到 **Actions → Update tide data** 看是哪一步中斷�
 
 **測站選單少了幾站** — 氣象署的 `LocationName` 用字若有異動（例如「台」與「臺」、「市」與「縣」），`ALLOWED_STATION_KEYWORDS` 的 `includes` 比對會**靜默失敗**，該站直接從選單消失而不會報錯。曾經發生過：`花蓮市吉安鄉` 實際應為 `花蓮縣吉安鄉`。
 
-注意 `app.js` 與 `.github/workflows/update-tide.yml` **各有一份測站清單**，增減測站時兩邊都要改，否則 workflow 的站數驗證（`test "$COUNT" -eq 21`）會失敗。
+注意 `app.js` 與 `.github/workflows/update-tide.yml` **各有一份測站清單**，增減測站時兩邊都要改，否則 workflow 的站數驗證（`test "$COUNT" -eq 21`）會失敗。`app.js` 的 `STATION_COORDS` 也要加座標，否則該站會顯示「浪況資料暫時無法取得」。
+
+**顯示「浪況資料暫時無法取得」** — Open-Meteo 連不上或該站沒有座標。潮汐不受影響。可在瀏覽器直接打開 `https://marine-api.open-meteo.com/v1/marine?latitude=25.16&longitude=121.78&hourly=wave_height` 確認服務是否正常。
 
 ## 授權
 
-個人專案。潮汐資料版權屬中央氣象署所有。
+個人專案。潮汐資料版權屬中央氣象署所有。浪況與風力資料來自 [Open-Meteo.com](https://open-meteo.com/)，採 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權，頁面上已標示來源。

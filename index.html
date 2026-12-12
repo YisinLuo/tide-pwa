@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>潮汐監控</title>
 
   <link rel="manifest" href="manifest.json" />
@@ -21,8 +21,17 @@
       font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
       margin: 0;
       padding: 12px;
+      /* iPhone 加到主畫面時畫面會延伸到狀態列底下，避開瀏海與狀態列 */
+      padding-top: max(12px, env(safe-area-inset-top));
+      padding-left: max(12px, env(safe-area-inset-left));
+      padding-right: max(12px, env(safe-area-inset-right));
       background: #f7f7f7;
       font-size: 35px;
+    }
+
+    /* 日期、時間、數字不要被拆成兩行 */
+    .nobr {
+      white-space: nowrap;
     }
 
     h1 {
@@ -68,21 +77,63 @@
       color: #555;
     }
 
+    /* 現在浪況（大字） */
+    #waveNow {
+      margin-bottom: 8px;
+      color: #0f4c81;
+    }
+
+    #waveNow .wave-line {
+      font-size: 40px;
+      font-weight: 700;
+    }
+
+    #waveNow .wind-line {
+      font-size: 35px;
+    }
+
     /* 可左右滑動的外層 */
     #chartOuter {
       overflow-x: auto;
       padding-bottom: 8px;
     }
 
-    /* 內層寬度會由 JS 依天數動態設定，這裡只給個最小值 */
+    /* 撐出整個月的滑動距離，寬度由 JS 依天數設定 */
+    #chartTrack {
+      position: relative;
+    }
+
+    /* 兩張圖只有螢幕那麼寬，黏在畫面上不動；左右滑動時 JS 重畫看得到的那一段。
+       （整個月畫成一張 2 萬 px 寬的圖，iPhone 的 Safari 會超過畫布上限而整張空白） */
+    #chartSticky {
+      position: -webkit-sticky;
+      position: sticky;
+      left: 0;
+    }
+
     #chartContainer {
       position: relative;
-      height: 340px;
-      min-width: 1200px;
+      height: 420px;
       background: #ffffff;
       border-radius: 12px;
       box-shadow: 0 2px 6px rgba(0,0,0,0.1);
       padding: 8px;
+    }
+
+    #waveContainer {
+      position: relative;
+      height: 280px;
+      margin-top: 10px;
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      padding: 8px;
+    }
+
+    #waveCredit {
+      font-size: 20px;
+      color: #777;
+      margin-top: 4px;
     }
 
     canvas {
@@ -105,12 +156,21 @@
 
   <div id="info">目前尚未載入資料。</div>
   <div id="status"></div>
+  <div id="waveNow"></div>
 
   <div id="chartOuter">
-    <div id="chartContainer">
-      <canvas id="tideChart"></canvas>
+    <div id="chartTrack">
+      <div id="chartSticky">
+        <div id="chartContainer">
+          <canvas id="tideChart"></canvas>
+        </div>
+        <div id="waveContainer" style="display: none;">
+          <canvas id="waveChart"></canvas>
+        </div>
+      </div>
     </div>
   </div>
+  <div id="waveCredit">浪況與風力：Open-Meteo.com 預報（外海模式值，近岸實際浪況可能不同）</div>
 
   <script src="app.js"></script>
 

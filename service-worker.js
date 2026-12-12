@@ -1,5 +1,5 @@
-// 版本號改成 v15，強迫啟用新 cache
-const CACHE_NAME = 'tide-pwa-v15';
+// 版本號改成 v16，強迫啟用新 cache（加入浪況、修正圖上文字被遮住）
+const CACHE_NAME = 'tide-pwa-v16';
 const STATIC_ASSETS = [
   './',
   './index.html',
