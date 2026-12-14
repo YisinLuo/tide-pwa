@@ -220,7 +220,9 @@ npx serve
 
 - **圖只有螢幕那麼寬**：`#chartTrack` 撐出整個月的滑動距離，兩張圖放在 `#chartSticky`（`position: sticky`）黏在畫面上，滑動時 `syncView()` 算出看得到的時間範圍重畫。不要改回「整個月畫成一張 2 萬 px 寬的圖」：乘上手機的螢幕密度後超過 iPhone Safari 的畫布上限，整張圖會空白（iPhone 模擬器實測：原本 340px 高還畫得出來，加高到 420px 就空白）。
 - **兩張圖時間對齊**靠三件事：同寬、同樣的 X 範圍、Y 軸固定寬度（`Y_AXIS_WIDTH`，`layout.autoPadding: false`）。
-- **標註不被遮住**：標註、橘線、中浪／大浪字樣都在 `afterDatasetsDraw` 畫，依註冊順序疊，標註在最上層並描白邊；滿潮寫在上方、乾潮寫在下方；`fitTideYRange()` 依資料最高／最低值放大 Y 軸，留出三行標註的空間；`layoutLabels()` 在畫面邊緣把標註往內推，但不推到撞上隔壁的標註。
+- **滑動時圖寬不能變**：X 軸的 `afterFit` 把 `paddingLeft` / `paddingRight` 設成 0。不設的話，Chart.js 會為了放下最邊緣的刻度字自動把圖往內縮，刻度字一進一出圖就忽寬忽窄，曲線和標註全部跟著跳（爸爸反映「字跑來跑去」就是這個）。
+- **所有字都跟著時間軸一起移動**：標註置中在自己的點上（`layoutLabels()`），中浪／大浪字樣在每天 03:00，「浪況預報只有 7 天」在每天中午，到畫面邊緣就像一般捲動一樣被切掉。不要把字推進畫面或固定在畫面某處，滑動時會跟曲線分開走，看起來很亂。
+- **標註不被遮住**：標註、橘線、中浪／大浪字樣都在 `afterDatasetsDraw` 畫，依註冊順序疊，標註在最上層並描白邊；滿潮寫在上方、乾潮寫在下方；`fitTideYRange()` 依資料最高／最低值放大 Y 軸，留出三行標註的空間。
 - **不要開進場動畫**（`animation: false`）：動畫會蓋掉 `fitTideYRange()` 調整後的 Y 軸，曲線和標註會錯開。
 
 除錯時建議在 DevTools → Application → Service Workers 勾選 **Update on reload**，避免被快取誤導。

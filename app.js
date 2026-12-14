@@ -238,32 +238,20 @@ const nowLinePlugin = {
 // 每個標註：{ x, y, text, below }，below 為 true 時字寫在點的下方（乾潮用）
 
 // 算出每個標註要畫在哪裡。ctx 要先設好字型；xPix / yPix 把時間、數值換成畫面位置
+// 標註永遠置中在自己的點上，跟著曲線一起移動；滑到畫面邊緣時像一般捲動一樣被切掉一部分。
+// （不要把字「推進」畫面：滑動時字會黏在邊緣、跟曲線分開走，看起來字在跑來跑去）
 function layoutLabels(ctx, area, labels, lineHeight, xPix, yPix) {
-  const L = area.left;
-  const R = area.right;
   const items = [];
   labels.forEach(l => {
-    const px = xPix(l.x);
-    if (px < L || px > R) return; // 點不在畫面上就不畫，不留半截字
-
+    const x = xPix(l.x);
     const lines = l.text.split('\n');
     const half = Math.max(...lines.map(s => ctx.measureText(s).width)) / 2 + 3;
+    if (x + half < area.left || x - half > area.right) return; // 整段都在畫面外就不畫
+
     const y = yPix(l.y);
     const h = lines.length * lineHeight;
     const y0 = l.below ? y + LABEL_GAP : y - LABEL_GAP - h;
-    // 點在畫面邊緣時，把整段字往內推，不要被切掉
-    const x = Math.min(Math.max(px, L + half), R - half);
-    items.push({ px, x, half, y, y0, y1: y0 + h, lines, below: !!l.below });
-  });
-
-  // 往內推之後如果撞到旁邊的標註，就少推一點：寧可邊緣切掉一點，也不要兩段字疊在一起
-  items.forEach(it => {
-    if (it.x === it.px) return;
-    items.forEach(o => {
-      if (o === it || o.y0 >= it.y1 || it.y0 >= o.y1) return;
-      if (it.x > it.px && o.px > it.px) it.x = Math.max(it.px, Math.min(it.x, o.x - o.half - it.half));
-      if (it.x < it.px && o.px < it.px) it.x = Math.min(it.px, Math.max(it.x, o.x + o.half + it.half));
-    });
+    items.push({ x, half, y, y0, y1: y0 + h, lines, below: !!l.below });
   });
   return items;
 }
@@ -351,6 +339,10 @@ const waveLevelLinePlugin = {
     const lastT = options.lastT;
 
     ctx.save();
+    // 字只畫在圖的範圍內，到邊緣像一般捲動一樣被切掉
+    ctx.beginPath();
+    ctx.rect(chartArea.left, 0, chartArea.right - chartArea.left, chart.height);
+    ctx.clip();
     ctx.lineJoin = 'round';
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -375,7 +367,8 @@ const waveLevelLinePlugin = {
         const t = d.getTime() + 3 * HOUR_MS;
         if (lastT != null && t > lastT) break;
         const x = xScale.getPixelForValue(t);
-        if (x - half < chartArea.left || x + half > chartArea.right) continue;
+        if (x + half < chartArea.left || x - half > chartArea.right) continue;
+        // 跟標註的相對位置是固定的，所以會不會撞到也是固定的，滑動時不會忽隱忽現
         const hit = labelBoxes.some(b =>
           x - half < b.x + b.half && b.x - b.half < x + half && y - 3 - AXIS_FONT_PX < b.y1 && b.y0 < y - 3);
         if (hit) continue;
@@ -384,13 +377,17 @@ const waveLevelLinePlugin = {
       }
     });
 
+    // 寫在預報結束後每天中午的位置，跟著時間軸一起移動（不要固定在空白處正中間，滑動時會亂跑）
     if (lastT != null) {
-      const from = Math.max(chartArea.left, xScale.getPixelForValue(lastT));
-      if (chartArea.right - from > 260) {
-        ctx.font = `${AXIS_FONT_PX * 1.6}px ${FONT_FAMILY}`;
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#888888';
-        ctx.fillText(`浪況預報只有 ${WAVE_FORECAST_DAYS} 天`, (from + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2);
+      ctx.font = `${AXIS_FONT_PX * 1.6}px ${FONT_FAMILY}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#888888';
+      const noteY = (chartArea.top + chartArea.bottom) / 2;
+      const d = new Date(Math.max(lastT + 6 * HOUR_MS, xScale.min - DAY_MS));
+      d.setHours(12, 0, 0, 0);
+      if (d.getTime() < lastT + 6 * HOUR_MS) d.setDate(d.getDate() + 1);
+      for (; d.getTime() <= xScale.max + DAY_MS; d.setDate(d.getDate() + 1)) {
+        ctx.fillText(`浪況預報只有 ${WAVE_FORECAST_DAYS} 天`, xScale.getPixelForValue(d.getTime()), noteY);
       }
     }
     ctx.restore();
@@ -421,6 +418,13 @@ function timeAxisOptions(min, max, showTitle) {
     title: { display: showTitle, text: '日期 / 時間' },
     afterBuildTicks: axis => {
       axis.ticks = sixHourTicks(axis.min, axis.max);
+    },
+    // Chart.js 會為了放下最左、最右的刻度字，自動把圖往內縮。
+    // 滑動時刻度字一進一出，圖就忽寬忽窄，曲線和標註全部跟著跳（爸爸說的「字跑來跑去」）。
+    // 固定不縮：刻度字到邊緣就像一般捲動一樣被切掉。
+    afterFit: axis => {
+      axis.paddingLeft = 0;
+      axis.paddingRight = 0;
     },
     ticks: {
       autoSkip: false,

@@ -1,5 +1,5 @@
 // 版本號：每次改 app.js / index.html 都要 +1，index.html 裡 app.js?v= 的數字也要一起改
-const CACHE_NAME = 'tide-pwa-v17';
+const CACHE_NAME = 'tide-pwa-v18';
 const STATIC_ASSETS = [
   './',
   './index.html',
